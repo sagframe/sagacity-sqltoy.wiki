@@ -1,3 +1,5 @@
+# sqltoy xml配置
+```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <beans xmlns="http://www.springframework.org/schema/beans"
 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -59,29 +61,29 @@
 	<bean id="sqlToyCRUDService" name="sqlToyCRUDService"
 		class="org.sagacity.sqltoy.service.impl.SqlToyCRUDServiceImpl" />
 </beans>
+```
+# SqltoyUnifyFieldsHandler 代码实现逻辑
 
-import java.sql.Timestamp;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.Map;
-
+```java
 import org.sagacity.core.utils.DateUtil;
 import org.sagacity.exoteric.security.SpringSecurityUtils;
 import org.sagacity.sqltoy.plugin.IUnifyFieldsHandler;
 
 /**
  * @project sinochem-ubmp
- * @description 在sqltoy进行新增和修改操作时，对VO指定属性进行统一赋值操作
+ * @description 在sqltoy进行新增和修改操作时，对VO指定属性进行统一赋值操作(匹配不上的属性会自动跳过)
  * @author wyl
  * @version Revision:v1.0,Date:2018年1月18日
  * @Modification Date:2018年1月18日
  */
 public class SqltoyUnifyFieldsHandler implements IUnifyFieldsHandler {
+	/**
+	 * 如果获取不到当前用户,填入系统默认值
+	 */
 	private String defaultUserName = "system-auto";
 
 	/*
-	 * (non-Javadoc)
-	 * 
+	 * @todo 对象创建时统一设置创建人、创建时间、启用状态等字段值,注意:内部逻辑为:当字段值为null时进行补充赋值
 	 * @see org.sagacity.sqltoy.plugin.IUnifyFieldsHandler#createUnifyFields()
 	 */
 	@Override
@@ -97,24 +99,25 @@ public class SqltoyUnifyFieldsHandler implements IUnifyFieldsHandler {
 		map.put("updateBy", userId);
 		map.put("updateDate", nowDate);
 		map.put("updateTime", nowTime);
+		map.put("systemTime", nowTime);
 		// enabled 是否启用状态
 		map.put("enabled", 1);
 		return map;
 	}
 
 	/*
-	 * (non-Javadoc)
-	 * 
+	 * @todo 数据库修改操作时,统一对修改人、修改时间等进行赋值,注意:内部逻辑为:当字段值为null时进行补充赋值
 	 * @see org.sagacity.sqltoy.plugin.IUnifyFieldsHandler#updateUnifyFields()
 	 */
 	@Override
 	public Map<String, Object> updateUnifyFields() {
-		Timestamp timestamp = DateUtil.getTimestamp(null);
+		Timestamp nowTime = DateUtil.getTimestamp(null);
 		Map<String, Object> map = new HashMap<String, Object>();
 		// 获取用户信息
 		map.put("updateBy", getUserId());
-		map.put("updateTime", timestamp);
-		map.put("updateDate", timestamp);
+		map.put("updateTime", nowTime);
+		map.put("updateDate", nowTime);
+		map.put("systemTime", nowTime);
 		return map;
 	}
 
@@ -123,6 +126,7 @@ public class SqltoyUnifyFieldsHandler implements IUnifyFieldsHandler {
 	 * @return
 	 */
 	private String getUserId() {
+		//基于spring-security SecurityContextHolder
 		return (SpringSecurityUtils.getCurrentUser() != null) ? SpringSecurityUtils.getCurrentUser().getId()
 				: defaultUserName;
 	}
@@ -141,5 +145,60 @@ public class SqltoyUnifyFieldsHandler implements IUnifyFieldsHandler {
 	public void setDefaultUserName(String defaultUserName) {
 		this.defaultUserName = defaultUserName;
 	}
-
 }
+```
+# 缓存翻译配置
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<sagacity xmlns="http://www.sagframe.com/schema/sqltoy-translate"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://www.sagframe.com/schema/sqltoy-translate http://www.sagframe.com/schema/sqltoy/sqltoy-translate.xsd">
+	<!-- 缓存有默认失效时间，默认为1小时,因此只有较为频繁的缓存才需要及时检测 -->
+	<cache-translates disk-store-path="logs/translatecaches/portal">	
+		<!-- 员工信息翻译 -->
+		<sql-translate cache="staffIdName" datasource="dataSource">
+			<sql><![CDATA[
+			select c.staff_id,c.staff_name from sys_staff_info c
+		]]></sql>
+		<!-- 机构信息翻译 -->
+		<sql-translate cache="organIdName" datasource="dataSource">
+			<sql><![CDATA[
+			select c.organ_id,c.organ_name from sys_organ_info c
+		]]></sql>
+		<!-- 数据字典 -->
+		<sql-translate cache="dictKeyName" datasource="dataSource">
+			<sql><![CDATA[
+				select t.DICT_KEY,t.DICT_NAME,t.SEGMENT,t.SEGMENT1
+				from sag_dict_detail t
+		        where t.DICT_TYPE_CODE=?
+		        order by t.SHOW_INDEX
+		]]></sql>
+		</sql-translate>
+	</cache-translates>
+
+	<!-- 缓存刷新检测,根据最后修改时间进行检测 -->
+	<cache-update-checkers>
+		<!-- 基于sql的缓存更新检测,分时段不同频率进行检查 -->
+		<sql-checker check-frequency="0..8:30?180,8:30..20?30,20..24?120" datasource="dataSource">
+			<sql><![CDATA[
+			--#not_debug#--
+			-- 机构缓存更新检测
+			select distinct 'organIdName' cacheName,null cache_type
+			from sys_organ_info t
+			where t.UPDATE_TIME >=:lastUpdateTime
+			-- 员工工号姓名缓存检测
+			union all 
+			select distinct 'staffIdName' cacheName,null cache_type
+			from sys_staff_info t1
+			where t1.UPDATE_TIME >=:lastUpdateTime
+			-- 数据字典key和name缓存检测
+			union all 
+			select distinct 'dictKeyName' cacheName,t2.DICT_TYPE_CODE cache_type
+			from sag_dict_detail t2
+			where t2.UPDATE_TIME >=:lastUpdateTime
+			]]></sql>
+		</sql-checker>
+	</cache-update-checkers>
+</sagacity>
+```
