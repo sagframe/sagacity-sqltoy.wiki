@@ -70,7 +70,7 @@ import org.sagacity.exoteric.security.SpringSecurityUtils;
 import org.sagacity.sqltoy.plugin.IUnifyFieldsHandler;
 
 /**
- * @project sinochem-ubmp
+ * @project sqltoy-showcase
  * @description 在sqltoy进行新增和修改操作时，对VO指定属性进行统一赋值操作(匹配不上的属性会自动跳过)
  * @author wyl
  * @version Revision:v1.0,Date:2018年1月18日
